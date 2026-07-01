@@ -1,0 +1,46 @@
+---
+# ── App ConfigMap ─────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: streammind-config
+  namespace: streammind
+data:
+  # Service discovery
+  REDIS_HOST:    "redis"
+  REDIS_PORT:    "6379"
+  KAFKA_BROKERS: "kafka:9092"
+  MLFLOW_TRACKING_URI: "http://mlflow:5000"
+  RECOMMENDATION_SERVICE_URL: "http://recommendation-service:8000"
+
+  # Feature flags
+  FAISS_INDEX_TYPE: "hnsw"
+  EMBEDDING_DIM: "128"
+  DEFAULT_NUM_CANDIDATES: "200"
+  DEFAULT_NUM_RANKINGS: "50"
+  RECOMMENDATION_CACHE_TTL: "600"
+
+  # Model settings
+  RANKING_MODEL: "ensemble"
+  AB_TEST_ENABLED: "true"
+
+  # Logging
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+
+---
+# ── Secret (values supplied at deploy time via --from-literal or Vault) ────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: streammind-secrets
+  namespace: streammind
+type: Opaque
+stringData:
+  # Override with real values; never commit actual secrets
+  POSTGRES_PASSWORD: "CHANGE_ME"
+  REDIS_PASSWORD:    ""
+  SECRET_KEY:        "CHANGE_ME_32_CHARS"
+  MLFLOW_S3_ENDPOINT_URL: ""
+  AWS_ACCESS_KEY_ID:      ""
+  AWS_SECRET_ACCESS_KEY:  ""

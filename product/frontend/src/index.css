@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  @apply bg-ink-950 text-slate-200;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* App-wide ambient background */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(60% 50% at 15% -5%, rgba(99, 102, 241, 0.16), transparent 60%),
+    radial-gradient(55% 45% at 95% 0%, rgba(34, 211, 238, 0.1), transparent 55%),
+    linear-gradient(180deg, #070710 0%, #0b0b16 40%, #070710 100%);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #262640;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #33334d;
+  background-clip: padding-box;
+}
+
+@layer components {
+  /* Frosted glass surface */
+  .glass {
+    @apply bg-ink-800/60 backdrop-blur-xl border border-white/[0.06];
+  }
+  .glass-strong {
+    @apply bg-ink-850/80 backdrop-blur-2xl border border-white/[0.08];
+  }
+
+  /* Gradient text */
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(120deg, #a3adff 0%, #8b5cf6 45%, #22d3ee 100%);
+  }
+
+  /* Primary CTA button */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2
+      text-sm font-semibold text-white transition-all duration-200
+      bg-gradient-to-r from-brand-600 to-brand-500
+      hover:from-brand-500 hover:to-brand-400
+      shadow-[0_8px_24px_-8px_rgba(99,102,241,0.7)]
+      hover:shadow-[0_10px_30px_-6px_rgba(99,102,241,0.85)]
+      active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2
+      text-sm font-medium text-slate-300 transition-colors
+      hover:bg-white/[0.06] hover:text-white;
+  }
+
+  /* Subtle pill */
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5
+      text-[11px] font-semibold tracking-wide;
+  }
+}
+
+/* Skeleton shimmer overlay */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.07),
+    transparent
+  );
+  animation: shimmer 1.6s infinite;
+}

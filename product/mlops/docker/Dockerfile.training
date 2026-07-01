@@ -1,0 +1,41 @@
+# ── Training image (GPU-capable) ──────────────────────────────────────────────
+FROM python:3.11-slim AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential curl git libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Deps ──────────────────────────────────────────────────────────────────────
+FROM base AS deps
+
+COPY requirements.txt .
+
+# Default to CPU; override TORCH_INDEX_URL for CUDA
+ARG TORCH_INDEX_URL="https://download.pytorch.org/whl/cpu"
+RUN pip install torch==2.2.0 --index-url ${TORCH_INDEX_URL} && \
+    pip install -r requirements.txt
+
+# ── Runtime ───────────────────────────────────────────────────────────────────
+FROM deps AS runtime
+
+COPY src/         ./src/
+COPY data/        ./data/
+COPY setup.py     .
+
+RUN pip install -e . --no-deps
+
+RUN useradd -m -u 1000 trainuser && \
+    mkdir -p /app/models /app/data/datasets && \
+    chown -R trainuser:trainuser /app
+
+USER trainuser
+
+ENV MLFLOW_TRACKING_URI="http://mlflow:5000"
+
+CMD ["python", "-m", "src.training.train_two_tower"]

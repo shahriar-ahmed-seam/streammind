@@ -1,0 +1,93 @@
+---
+# ── Recommendation Service (internal ClusterIP + NodePort for demo) ────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommendation-service
+  namespace: streammind
+  labels:
+    app: recommendation-service
+spec:
+  type: ClusterIP
+  selector:
+    app: recommendation-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+
+---
+# ── Event Service ──────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: event-service
+  namespace: streammind
+  labels:
+    app: event-service
+spec:
+  type: ClusterIP
+  selector:
+    app: event-service
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+
+---
+# ── Frontend ───────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: streammind
+  labels:
+    app: frontend
+spec:
+  type: LoadBalancer
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+
+---
+# ── Ingress (NGINX) ────────────────────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: streammind-ingress
+  namespace: streammind
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: streammind.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: recommendation-service
+                port:
+                  number: 8000
+          - path: /events
+            pathType: Prefix
+            backend:
+              service:
+                name: event-service
+                port:
+                  number: 8001
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

@@ -1,0 +1,32 @@
+FROM apache/airflow:2.8.1-python3.11
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+USER airflow
+
+# Airflow extras
+RUN pip install --no-cache-dir \
+    apache-airflow-providers-postgres \
+    apache-airflow-providers-redis \
+    apache-airflow-providers-slack
+
+# Project deps (subset needed by DAGs — no GUI packages)
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir \
+    torch==2.2.0 --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir \
+    lightgbm==4.3.0 \
+    faiss-cpu==1.7.4 \
+    mlflow==2.10.0 \
+    confluent-kafka==2.3.0 \
+    redis==5.0.1 \
+    pandas==2.1.4 \
+    numpy==1.26.3 \
+    scikit-learn==1.4.0 \
+    pyarrow==14.0.2
+
+ENV PYTHONPATH="/app:${PYTHONPATH}"

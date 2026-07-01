@@ -1,0 +1,348 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────
+# StreamMind Ultra – Docker Compose
+# Full local development stack
+# ─────────────────────────────────────────────────
+
+x-common-env: &common-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: streammind
+  POSTGRES_USER: streammind
+  POSTGRES_PASSWORD: streammind_secret
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  FEAST_REGISTRY_PATH: /app/data/feast_registry.db
+  LOG_LEVEL: INFO
+
+services:
+
+  # ── Infrastructure ────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: streammind-postgres
+    environment:
+      POSTGRES_DB: streammind
+      POSTGRES_USER: streammind
+      POSTGRES_PASSWORD: streammind_secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./data/scripts/init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streammind"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: streammind-redis
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: streammind-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: streammind-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9101:9101"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: streammind-kafka-ui
+    ports:
+      - "8090:8080"
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_CLUSTERS_0_NAME: streammind
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+  # ── MLOps ──────────────────────────────────────────────────────────
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.10.0
+    container_name: streammind-mlflow
+    ports:
+      - "5000:5000"
+    environment:
+      MLFLOW_BACKEND_STORE_URI: sqlite:////mlflow/mlflow.db
+      MLFLOW_ARTIFACT_ROOT: /mlflow/artifacts
+    volumes:
+      - mlflow_artifacts:/mlflow/artifacts
+    entrypoint: ""
+    command: >
+      mlflow server
+        --host 0.0.0.0
+        --port 5000
+        --backend-store-uri sqlite:////mlflow/mlflow.db
+        --default-artifact-root /mlflow/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-webserver:
+    profiles: [airflow]
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.airflow
+    container_name: streammind-airflow-webserver
+    environment:
+      <<: *common-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://streammind:streammind_secret@postgres/streammind
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__WEBSERVER__SECRET_KEY: streammind_airflow_secret
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./pipelines/airflow/dags:/opt/airflow/dags
+      - airflow_logs:/opt/airflow/logs
+    command: webserver
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-scheduler:
+    profiles: [airflow]
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.airflow
+    container_name: streammind-airflow-scheduler
+    environment:
+      <<: *common-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://streammind:streammind_secret@postgres/streammind
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__WEBSERVER__SECRET_KEY: streammind_airflow_secret
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    volumes:
+      - ./pipelines/airflow/dags:/opt/airflow/dags
+      - airflow_logs:/opt/airflow/logs
+    command: scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Application Services ──────────────────────────────────────────
+
+  recommendation-service:
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.recommendation
+    container_name: streammind-recommendation
+    environment:
+      <<: *common-env
+      SERVICE_NAME: recommendation-service
+      MODEL_PATH: /app/models
+      FAISS_INDEX_PATH: /app/data/faiss_index
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./src:/app/src
+      - ./services/recommendation_service:/app/services/recommendation_service
+      - model_artifacts:/app/models
+      - faiss_data:/app/data/faiss_index
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  event-service:
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.recommendation
+    container_name: streammind-event-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: event-service
+      PORT: 8001
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./src:/app/src
+      - ./services/event_service:/app/services/event_service
+      - ./streaming:/app/streaming
+    command: uvicorn services.event_service.main:app --host 0.0.0.0 --port 8001
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  feature-service:
+    profiles: [optional]
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.recommendation
+    container_name: streammind-feature-service
+    environment:
+      <<: *common-env
+      SERVICE_NAME: feature-service
+      PORT: 8002
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./src:/app/src
+      - ./services/feature_service:/app/services/feature_service
+    command: uvicorn services.feature_service.main:app --host 0.0.0.0 --port 8002
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  kafka-consumer:
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.recommendation
+    container_name: streammind-kafka-consumer
+    environment:
+      <<: *common-env
+      SERVICE_NAME: kafka-consumer
+    volumes:
+      - ./src:/app/src
+      - ./streaming:/app/streaming
+    command: python streaming/kafka_consumers/event_consumer.py
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  training-service:
+    profiles: [training]
+    build:
+      context: .
+      dockerfile: mlops/docker/Dockerfile.training
+    container_name: streammind-training
+    environment:
+      <<: *common-env
+      SERVICE_NAME: training-service
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
+      - model_artifacts:/app/models
+      - faiss_data:/app/data/faiss_index
+    command: tail -f /dev/null   # Keep alive; trigger training via Airflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+
+  # ── Frontend ──────────────────────────────────────────────────────
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../mlops/docker/Dockerfile.frontend
+      args:
+        # CRA inlines these at build time; override for non-localhost deploys.
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:8000}
+        REACT_APP_EVENT_API_URL: ${REACT_APP_EVENT_API_URL:-http://localhost:8001}
+    container_name: streammind-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - recommendation-service
+      - event-service
+
+  # ── Monitoring ────────────────────────────────────────────────────
+
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: streammind-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: streammind-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  redis_data:
+  mlflow_artifacts:
+  airflow_logs:
+  model_artifacts:
+  faiss_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  default:
+    name: streammind-network

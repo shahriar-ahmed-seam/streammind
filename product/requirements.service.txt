@@ -1,0 +1,34 @@
+# Lightweight requirements for recommendation & event service containers
+# (excludes Airflow, Feast/PySpark, and training-only deps)
+
+# API & serving
+fastapi==0.109.2
+uvicorn[standard]==0.27.0
+pydantic==2.6.1
+pydantic-settings==2.1.0
+python-multipart==0.0.9
+httpx==0.26.0
+
+# ML inference (CPU torch only)
+torch==2.2.0
+faiss-cpu==1.7.4
+numpy==1.26.3
+scipy==1.12.0
+
+# Feature store & caching
+redis==5.0.1
+
+# Kafka event ingestion
+confluent-kafka==2.3.0
+
+# Ranking model
+lightgbm==4.3.0
+scikit-learn==1.4.0
+
+# Observability
+prometheus-client==0.19.0
+structlog==24.1.0
+
+# Data
+pandas==2.1.4
+pyarrow==14.0.2
